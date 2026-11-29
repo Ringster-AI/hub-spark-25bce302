@@ -3,6 +3,8 @@
 // VAPI_CALENDAR_SECRET, same pattern as vapi-calendar-api.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+import { callerSmsNumber } from "../_shared/security-inputs.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-vapi-secret",
@@ -64,7 +66,7 @@ Deno.serve(async (req) => {
 
   const assistantId: string | undefined = body.assistant_id;
   const rawMessage: string = typeof body.message === "string" ? body.message.trim() : "";
-  const toOverride = normalizeE164(body.to_number);
+
 
   if (!assistantId) return ok({ error: true, message: "Missing assistant reference." }, 400);
   if (!rawMessage) {
@@ -86,24 +88,24 @@ Deno.serve(async (req) => {
   }
 
   // Find the caller: the agent's most recent live call.
-  const { data: liveCall } = await admin
+  const { data: liveCalls, error: liveError } = await admin
     .from("active_calls")
     .select("id, vapi_call_id, caller_number, status")
     .eq("agent_id", agent.id)
     .in("status", ["ringing", "in-progress", "transferring"])
     .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(2);
 
-  const toNumber = toOverride ?? normalizeE164(liveCall?.caller_number);
+  const toNumber = liveError ? null : callerSmsNumber(liveCalls ?? [], body.to_number);
+  const liveCall = liveCalls?.[0];
   if (!toNumber) {
-    return ok({ error: true, message: "I don't have a mobile number to text. Ask the caller for the number they'd like the text sent to, then try again with that number." });
+    return ok({ error: true, message: "I can only text the verified number for a single active call. Share the information out loud instead." });
   }
 
   // Do-not-call suppression: never text a number the owner has suppressed.
   const { data: dnc } = await admin
     .from("do_not_call_entries")
-    .select("id")
+    .select("id,phone_number")
     .eq("user_id", agent.user_id)
     .limit(200);
   const suppressed = new Set((dnc ?? []).map((r: any) => digitsOnly(r.phone_number)));

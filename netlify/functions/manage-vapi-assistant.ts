@@ -1,4 +1,5 @@
 
+import { summarizeForLog } from './utils/redact'
 import { Handler } from '@netlify/functions'
 import { createClient } from '@supabase/supabase-js'
 import { VapiService } from './services/vapi-service'
@@ -382,7 +383,7 @@ try {
 }`
 
   const sendSmsCode = `
-const { message, to_number = null } = args;
+const { message } = args;
 const { SUPABASE_URL, CALENDAR_SECRET, ASSISTANT_ID } = env;
 
 if (!message || typeof message !== 'string' || !message.trim()) {
@@ -399,7 +400,6 @@ try {
     body: JSON.stringify({
       assistant_id: ASSISTANT_ID,
       message: message.trim(),
-      to_number,
     }),
   });
 
@@ -483,13 +483,12 @@ try {
         description:
           'Send a text message (SMS) to the caller during this call. Use it when the caller asks you to text them something — a link, an address, a phone number, a confirmation, or a short summary. ' +
           'Keep the message under 300 characters and write it as a complete, friendly text. ' +
-          'By default it goes to the number the caller is calling from; only pass to_number if the caller explicitly asks for the text to go to a different number. ' +
+          'Texts go only to the current caller. Never offer to text a different number. ' +
           'Always confirm to the caller out loud after the text is sent.',
         parameters: {
           type: 'object',
           properties: {
             message: { type: 'string', description: 'The full text message content to send (max 300 characters).' },
-            to_number: { type: 'string', description: 'Optional alternate phone number (E.164) if the caller wants the text sent somewhere other than the number they are calling from.' },
           },
           required: ['message'],
         },
@@ -738,7 +737,7 @@ export const handler: Handler = async (event) => {
   try {
     const { agentId, phoneNumber, action = 'create' } = JSON.parse(event.body || '{}')
     const requestId = `manage-vapi-${agentId || 'unknown'}-${Date.now()}`
-    console.log('Starting Vapi assistant management process', { requestId, action, agentId, phoneNumber })
+    console.log('Starting Vapi assistant management process', summarizeForLog({ requestId, action, agentId, phoneNumber }))
     
     if (!agentId) {
       throw new Error('Agent ID is required')
@@ -1043,7 +1042,7 @@ export const handler: Handler = async (event) => {
                 process.env.TWILIO_ACCOUNT_SID as string,
                 process.env.TWILIO_AUTH_TOKEN as string
               ))
-              console.log('Re-imported Twilio number to new assistant:', { requestId, phoneNumber: agent.phone_number })
+              console.log('Re-imported Twilio number to new assistant:', summarizeForLog({ requestId, phoneNumber: agent.phone_number }))
             } catch (phoneErr) {
               console.error('Failed to re-import Twilio number:', phoneErr)
             }

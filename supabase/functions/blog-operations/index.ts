@@ -2,6 +2,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { blogInput } from "../_shared/security-inputs.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -67,7 +69,10 @@ serve(async (req) => {
     }
 
     // Parse the request body
-    const { operation, postData, postId } = await req.json();
+    const { operation, postData: rawPostData, postId } = await req.json();
+    let postData: Record<string, unknown>;
+    try { postData = blogInput(rawPostData, operation === "create"); }
+    catch { return new Response(JSON.stringify({ error: "Invalid post fields" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
 
     // Ensure author_id is set to the authenticated user
     if (postData) {

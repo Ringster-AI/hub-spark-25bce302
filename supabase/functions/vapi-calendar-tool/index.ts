@@ -1,3 +1,4 @@
+import { verificationCode } from "../_shared/security-inputs.ts";
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
@@ -210,7 +211,7 @@ async function checkRateLimit(supabase: any, identifier: string, actionType: str
 async function sendVerificationSMS(supabase: any, phoneNumber: string) {
   try {
     // Generate 6-digit verification code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = verificationCode();
 
     // Store the code as a bcrypt hash via the secure DB function
     const { data: verificationId, error } = await supabase.rpc(

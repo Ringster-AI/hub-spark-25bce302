@@ -3,6 +3,7 @@ import { Handler } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 import { createVapiAssistantConfig } from './services/vapi-config';
 import { authenticateRequest, corsHeaders, unauthorizedResponse, forbiddenResponse } from './utils/auth';
+import { outboundAllowed } from './utils/outbound-entitlement';
 import { summarizeForLog } from './utils/redact';
 
 const supabaseUrl = process.env.SUPABASE_URL!;
@@ -53,6 +54,7 @@ export const handler: Handler = async (event) => {
       .from('agent_configs')
       .select('*')
       .eq('name', assistant.name)
+      .eq('user_id', authResult.user.id)
       .single();
 
     if (agentError || !agentData) {
@@ -67,6 +69,14 @@ export const handler: Handler = async (event) => {
     // SECURITY: Verify the authenticated user owns this agent
     if (agentData.user_id !== authResult.user.id) {
       return forbiddenResponse('You do not have permission to use this agent');
+    }
+
+    const [{ data: subscription, error: subscriptionError }, { data: credits, error: creditsError }] = await Promise.all([
+      supabase.from('user_subscriptions').select('status').eq('user_id', agentData.user_id).maybeSingle(),
+      supabase.from('user_credits').select('plan_credits,credits_used,add_on_credits,add_on_credits_used').eq('user_id', agentData.user_id).maybeSingle(),
+    ]);
+    if (subscriptionError || creditsError || !outboundAllowed(subscription, credits)) {
+      return forbiddenResponse('An active subscription and available call credits are required');
     }
 
     // Use fixed outbound number to save costs

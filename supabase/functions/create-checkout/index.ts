@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 
+import { checkoutOrigin } from "../_shared/security-inputs.ts";
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -80,6 +82,8 @@ serve(async (req) => {
       customerId = customer.id;
     }
 
+    const returnOrigin = checkoutOrigin(req.headers.get("origin"), Deno.env.get("APP_URL"));
+
     // Create checkout session
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
@@ -90,8 +94,8 @@ serve(async (req) => {
         },
       ],
       mode,
-      success_url: `${req.headers.get('origin')}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${req.headers.get('origin')}/dashboard?checkout=cancelled&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${returnOrigin}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${returnOrigin}/dashboard?checkout=cancelled&session_id={CHECKOUT_SESSION_ID}`,
       ...(mode === 'subscription'
         ? {
             subscription_data: {

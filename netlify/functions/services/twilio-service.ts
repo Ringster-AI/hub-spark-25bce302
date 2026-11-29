@@ -1,4 +1,5 @@
 
+import { summarizeForLog } from '../utils/redact';
 import { Twilio } from 'twilio';
 
 export class TwilioService {
@@ -17,12 +18,12 @@ export class TwilioService {
       throw new Error('No phone numbers available');
     }
 
-    console.log(`Found available number: ${numbers[0].phoneNumber}`);
+    console.log('Found available number:', summarizeForLog({ phoneNumber: numbers[0].phoneNumber }));
     return numbers[0].phoneNumber;
   }
 
   async purchaseNumber(phoneNumber: string, webhookUrl: string, smsWebhookUrl: string) {
-    console.log(`Attempting to purchase number: ${phoneNumber}`);
+    console.log('Attempting to purchase number:', summarizeForLog({ phoneNumber }));
     const purchasedNumber = await this.client.incomingPhoneNumbers
       .create({
         phoneNumber,
@@ -32,7 +33,7 @@ export class TwilioService {
         smsMethod: 'POST'
       });
 
-    console.log(`Successfully purchased number: ${purchasedNumber.phoneNumber}`);
+    console.log('Successfully purchased number:', summarizeForLog({ phoneNumber: purchasedNumber.phoneNumber }));
     return purchasedNumber;
   }
 
@@ -43,7 +44,7 @@ export class TwilioService {
   }
 
   async makeOutboundCall(fromNumber: string, toNumber: string, webhookUrl: string) {
-    console.log(`Initiating outbound call from ${fromNumber} to ${toNumber}`);
+    console.log('Initiating outbound call:', summarizeForLog({ fromNumber, toNumber }));
     console.log(`Using webhook URL: ${webhookUrl}`);
 
     const call = await this.client.calls.create({

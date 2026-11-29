@@ -42,20 +42,23 @@ Deno.serve(async (req) => {
       .eq("user_id", user.id);
     const { data: existing } = await admin
       .from("push_devices")
-      .select("id")
+      .select("id,user_id")
       .eq("device_token", device_token)
       .maybeSingle();
+    if (existing && existing.user_id !== user.id) {
+      return new Response(JSON.stringify({ error: "Device cannot be registered" }), { status: 403, headers: jsonHeaders });
+    }
     if (!existing && (count ?? 0) >= devicesLimit) {
       return new Response(JSON.stringify({ error: "Device limit reached for your plan" }), { status: 403, headers: jsonHeaders });
     }
 
-    const { error } = await admin.from("push_devices").upsert({
-      user_id: user.id,
-      device_token,
-      platform,
-      app_version,
-      last_seen_at: new Date().toISOString(),
-    }, { onConflict: "device_token" });
+    const registration = {
+      user_id: user.id, device_token, platform, app_version, last_seen_at: new Date().toISOString(),
+    };
+    // Never update on token conflict: a racing registration must not transfer ownership.
+    const { error } = existing
+      ? await admin.from("push_devices").update(registration).eq("id", existing.id).eq("user_id", user.id)
+      : await admin.from("push_devices").insert(registration);
     if (error) throw error;
 
     return new Response(JSON.stringify({ ok: true }), { headers: jsonHeaders });

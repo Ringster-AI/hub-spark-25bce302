@@ -1,6 +1,7 @@
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { Resend } from "npm:resend@2.0.0";
+import { escapeHtml, feedbackInput } from "../_shared/security-inputs.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
@@ -38,26 +39,15 @@ const handler = async (req: Request): Promise<Response> => {
       throw new Error(`HTTP method ${req.method} is not allowed`);
     }
 
-    console.log('Request headers:', Object.fromEntries(req.headers.entries()));
-
-    const { message, userEmail }: FeedbackRequest = await req.json();
-
-    if (!message || !userEmail) {
-      throw new Error('Missing required fields: message and userEmail are required');
-    }
-
-    // Get user profile information
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('full_name, email')
-      .eq('email', userEmail)
-      .single();
-
-    if (profileError) {
-      console.error('Error fetching user profile:', profileError);
-    }
-
-    console.log('Attempting to send feedback email for:', userEmail);
+    const token = req.headers.get('Authorization')?.replace(/^Bearer /, '');
+    if (!token) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user?.email) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    let message: string;
+    try { ({ message } = feedbackInput(await req.json())); }
+    catch { return new Response(JSON.stringify({ error: 'Invalid feedback' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
+    const userEmail = user.email;
+    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle();
 
     const emailResponse = await resend.emails.send({
       from: "Ringster Feedback <feedback@ringster.ai>",
@@ -65,9 +55,9 @@ const handler = async (req: Request): Promise<Response> => {
       subject: "New User Feedback",
       html: `
         <h2>New Feedback Received</h2>
-        <p><strong>From:</strong> ${profile?.full_name || 'Unknown'} (${userEmail})</p>
+        <p><strong>From:</strong> ${escapeHtml(profile?.full_name || 'Unknown')} (${escapeHtml(userEmail)})</p>
         <p><strong>Message:</strong></p>
-        <p>${message}</p>
+        <p>${escapeHtml(message)}</p>
       `,
     });
 

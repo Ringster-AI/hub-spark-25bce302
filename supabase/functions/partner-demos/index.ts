@@ -4,6 +4,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { decryptToken, isEncrypted } from "../_shared/crypto.ts";
 
+import { demoInviteDescription } from "../_shared/security-inputs.ts";
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -140,9 +142,7 @@ Deno.serve(async (req) => {
           method: "POST", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             summary: `Ringster demo: ${p.business_name}`,
-            description: [`Booked by partner ${partner.display_name}`, p.contact_name && `Contact: ${p.contact_name}`,
-              p.phone && `Phone: ${p.phone}`, p.email && `Email: ${p.email}`, body.notes && `Notes: ${String(body.notes).slice(0, 1000)}`]
-              .filter(Boolean).join("\n"),
+            description: demoInviteDescription(partner.display_name),
             start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() }, attendees,
             conferenceData: { createRequest: { requestId: hold.id } },
           }),
