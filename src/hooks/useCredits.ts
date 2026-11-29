@@ -58,15 +58,6 @@ export const useCredits = () => {
     return success;
   };
 
-  const addCredits = async (creditsAmount: number, creditType: 'plan' | 'add_on' = 'add_on', description?: string) => {
-    const success = await CreditsService.addCredits(creditsAmount, creditType, description);
-    if (success) {
-      // Invalidate and refetch credits data
-      queryClient.invalidateQueries({ queryKey: ["credits"] });
-    }
-    return success;
-  };
-
   const hasEnoughCredits = (creditsRequired: number): boolean => {
     return creditStatus ? creditStatus.remainingCredits >= creditsRequired : false;
   };
@@ -76,7 +67,6 @@ export const useCredits = () => {
     isLoading,
     error,
     deductCredits,
-    addCredits,
     hasEnoughCredits,
     refreshCredits: () => queryClient.invalidateQueries({ queryKey: ["credits"] }),
   };

@@ -91,31 +91,7 @@ export class CreditsService {
     }
   }
 
-  // Add credits (for purchases)
-  static async addCredits(
-    creditsAmount: number,
-    creditType: 'plan' | 'add_on' = 'add_on',
-    description?: string
-  ): Promise<boolean> {
-    try {
-      const { data, error } = await supabase.rpc('add_credits', {
-        p_user_id: (await supabase.auth.getUser()).data.user?.id,
-        p_credits_amount: creditsAmount,
-        p_credit_type: creditType,
-        p_description: description
-      });
-
-      if (error) {
-        console.error('Error adding credits:', error);
-        return false;
-      }
-
-      return data === true;
-    } catch (error) {
-      console.error('Error in addCredits:', error);
-      return false;
-    }
-  }
+  // Credits are added only server-side (Stripe webhook) via the service-role add_credits RPC.
 
   // Get credit transaction history (cursor-paginated).
   // Pass the last transaction's `created_at` as `beforeCursor` to fetch the next page.
