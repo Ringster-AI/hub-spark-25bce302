@@ -4,6 +4,7 @@
 //  - onboarding-nudge to users 2–3 days old who haven't completed first call
 // Both rely on idempotencyKey to prevent duplicate sends across cron runs.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { authorizeScheduledEmail } from '../_shared/scheduled-email-auth.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,6 +29,11 @@ async function send(templateName: string, recipientEmail: string, idempotencyKey
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!await authorizeScheduledEmail(req, admin, 'email-lifecycle-cron')) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   const now = new Date();
   const in2Days = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString();

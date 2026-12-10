@@ -3,6 +3,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { sendTwilioSms, formatBookingTime } from '../_shared/booking-notifications.ts'
+import { authorizeScheduledEmail } from '../_shared/scheduled-email-auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +18,11 @@ const supabase = createClient(
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })
+  }
+  if (!await authorizeScheduledEmail(req, supabase, 'process-booking-reminders')) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
 
   // Window: appointments starting between 23h and 25h from now (1h slack for cron drift).
