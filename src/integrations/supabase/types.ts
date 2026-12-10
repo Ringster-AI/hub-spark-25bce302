@@ -2668,6 +2668,28 @@ export type Database = {
           },
         ]
       }
+      scheduled_email_authorizations: {
+        Row: {
+          created_at: string
+          expires_at: string
+          job_name: string
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          job_name: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          job_name?: string
+          token_hash?: string
+        }
+        Relationships: []
+      }
       stripe_webhook_events: {
         Row: {
           error: string | null
@@ -3249,6 +3271,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      consume_scheduled_email_authorization: {
+        Args: { p_job_name: string; p_token: string }
+        Returns: boolean
+      }
       create_phone_verification: {
         Args: { p_code: string; p_phone_number: string; p_ttl_minutes?: number }
         Returns: string
@@ -3310,6 +3336,10 @@ export type Database = {
       is_admin: { Args: { user_id: string }; Returns: boolean }
       is_partner_admin: { Args: { _uid: string }; Returns: boolean }
       is_super_admin: { Args: { _user_id: string }; Returns: boolean }
+      issue_scheduled_email_authorization: {
+        Args: { p_job_name: string }
+        Returns: string
+      }
       migrate_google_integrations: {
         Args: Record<PropertyKey, never>
         Returns: undefined
