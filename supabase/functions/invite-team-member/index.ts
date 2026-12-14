@@ -1,5 +1,6 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { escapeHtml } from "../_shared/security-inputs.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -104,7 +105,8 @@ Deno.serve(async (req) => {
 
     // Fire email via Resend if configured
     if (RESEND_API_KEY) {
-      const ownerName = user.user_metadata?.full_name ?? user.email ?? "Your teammate";
+      const rawOwnerName = String(user.user_metadata?.full_name ?? user.email ?? "Your teammate").replace(/[\r\n]+/g, " ").slice(0, 120);
+      const ownerName = escapeHtml(rawOwnerName);
       await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
@@ -114,11 +116,11 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           from: "Ringster <noreply@ringster.ai>",
           to: [email],
-          subject: `${ownerName} invited you to their Ringster team`,
+          subject: `${rawOwnerName} invited you to their Ringster team`,
           html: `
             <div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px">
               <h2 style="margin:0 0 12px">You're invited to Ringster</h2>
-              <p>${ownerName} has invited you to join their team on Ringster as <strong>${role.replace("_", " ")}</strong>.</p>
+              <p>${ownerName} has invited you to join their team on Ringster as <strong>${escapeHtml(role.replace("_", " "))}</strong>.</p>
               <p>Accept the invite to start viewing live calls and (if enabled) listen in or transfer calls from the Ringster mobile app.</p>
               <p style="margin:24px 0">
                 <a href="${acceptUrl}" style="background:#3b82f6;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">Accept invite</a>

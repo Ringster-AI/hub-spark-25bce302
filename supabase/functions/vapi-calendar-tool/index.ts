@@ -4,7 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-vapi-secret',
 };
 
 interface BookingRequest {
@@ -22,6 +22,15 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  // Only the voice provider may call this tool: shared secret, fail closed if unset.
+  const expectedSecret = Deno.env.get('VAPI_CALENDAR_SECRET');
+  if (!expectedSecret || req.headers.get('x-vapi-secret') !== expectedSecret) {
+    return new Response(
+      JSON.stringify({ error: 'Unauthorized' }),
+      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+
   try {
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -29,7 +38,7 @@ Deno.serve(async (req) => {
     );
 
     const { type, data } = await req.json();
-    console.log('VAPI Calendar Tool Request:', { type, data });
+    console.log('VAPI Calendar Tool Request:', { type });
 
     switch (type) {
       case 'function_call':
@@ -55,7 +64,6 @@ async function handleBookingRequest(supabase: any, data: any) {
   const { parameters, call, assistant } = data;
   const bookingData: BookingRequest = parameters;
 
-  console.log('Processing booking request:', bookingData);
 
   // Validate required fields
   if (!bookingData.phone_number || !bookingData.attendee_name || !bookingData.requested_datetime) {
@@ -226,7 +234,7 @@ async function sendVerificationSMS(supabase: any, phoneNumber: string) {
 
     // In a real implementation, integrate with Twilio or another SMS service.
     // The plaintext code is only known here long enough to send the SMS — never persisted.
-    console.log(`Verification code dispatched for ${phoneNumber}`);
+    console.log('Verification code dispatched');
 
     return {
       success: true,

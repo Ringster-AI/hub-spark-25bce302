@@ -22,7 +22,7 @@ async function send(templateName: string, recipientEmail: string, idempotencyKey
     });
     return true;
   } catch (e) {
-    console.error(`send ${templateName} → ${recipientEmail} failed`, e);
+    console.error(`send ${templateName} failed`, (e as Error)?.name ?? 'Error');
     return false;
   }
 }

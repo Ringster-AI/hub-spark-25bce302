@@ -118,7 +118,7 @@ serve(async (req) => {
 
     const tokenData = await exchangeCodeForTokens(code, codeVerifier, requestId);
     const userInfo = await fetchUserInfo(tokenData.access_token, requestId);
-    console.log(`[${requestId}] Got Microsoft user: ${userInfo.email}`);
+    console.log(`[${requestId}] Got Microsoft account details`);
 
     const expiresInSeconds = tokenData.expires_in - 300;
     const expiresAt = new Date();

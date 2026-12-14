@@ -80,3 +80,48 @@ export function demoInviteDescription(partnerName: string): string {
   // Prospect details and free-form partner notes stay internal, not in invitations.
   return `Ringster product demonstration. Booked by ${escapeHtml(partnerName.slice(0, 200))}.`;
 }
+
+/** Digits only, without the North American leading 1, so equal numbers compare equal. */
+export function dialDigits(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const digits = raw.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return digits.length >= 7 && digits.length <= 15 ? digits : null;
+}
+
+/** Phone numbers saved in an agent's transfer directory ({ name: { number } }). */
+export function transferDirectoryNumbers(directory: unknown): string[] {
+  if (!directory || typeof directory !== 'object' || Array.isArray(directory)) return [];
+  return Object.values(directory as Record<string, unknown>)
+    .map(entry => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).number : null))
+    .filter((n): n is string => typeof n === 'string');
+}
+
+/** A live call may only be transferred to a number the account owner already saved. */
+export function transferDestinationAllowed(destination: unknown, saved: unknown[]): boolean {
+  const target = dialDigits(destination);
+  if (!target) return false;
+  return saved.some(n => dialDigits(n) === target);
+}
+
+/** Checkout only sells an active plan from the price list; the plan decides the mode. */
+export function approvedCheckoutMode(
+  plan: { is_active?: boolean | null; billing_interval?: string | null; stripe_price_id?: string | null } | null,
+  priceId: unknown,
+): 'subscription' | 'payment' | null {
+  if (typeof priceId !== 'string' || !priceId || !plan || plan.is_active !== true || plan.stripe_price_id !== priceId) return null;
+  return plan.billing_interval === 'one_time' ? 'payment' : 'subscription';
+}
+
+/** Calendar invitations go only to the email already saved on the campaign contact. */
+export function contactInviteEmail(requested: unknown, contactMetadata: unknown): string | undefined {
+  if (typeof requested !== 'string' || !contactMetadata || typeof contactMetadata !== 'object') return undefined;
+  const saved = (contactMetadata as Record<string, unknown>).email;
+  if (typeof saved !== 'string' || !saved.trim()) return undefined;
+  return saved.trim().toLowerCase() === requested.trim().toLowerCase() ? saved.trim() : undefined;
+}
+
+/** A Vapi assistant may be changed only when it is tagged as this agent's. */
+export function assistantBelongsToAgent(assistant: unknown, agent: { id: string; user_id: string }): boolean {
+  const metadata = (assistant as { metadata?: Record<string, unknown> } | null)?.metadata;
+  return !!metadata && metadata.agent_id === agent.id && metadata.user_id === agent.user_id;
+}

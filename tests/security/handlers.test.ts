@@ -140,28 +140,117 @@ it('SMS handler rejects third-party destinations before calling Twilio, and send
   expect(fetch.mock.calls[0][1].body.get('To')).toBe('+16475235895');
 });
 
-it('outbound handler denies depleted accounts and dispatches only after verifying available credits', async () => {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 'call' }) });
-  let creditsUsed = 60;
-  const db = {
-    from: (table: string) => {
-      const query: any = { select: () => query, eq: () => query,
-        single: async () => ({ data: { id: 'agent', user_id: 'caller' }, error: null }),
-        maybeSingle: async () => ({ data: table === 'user_subscriptions' ? { status: 'active' } : { plan_credits: 60, credits_used: creditsUsed }, error: null }) };
-      return query;
-    },
+// Chainable stand-in for the database client: each table answers with a fixed result.
+function fakeDb(tables: Record<string, unknown>, user: unknown = { id: 'caller', email: 'caller@example.test' }) {
+  const calls: unknown[][] = [];
+  const from = (table: string) => {
+    const query: any = {};
+    for (const method of ['select', 'eq', 'neq', 'gt', 'gte', 'limit', 'order', 'insert', 'update', 'upsert']) {
+      query[method] = (...args: unknown[]) => { calls.push([table, method, ...args]); return query; };
+    }
+    const result = () => { const t = tables[table]; return typeof t === 'function' ? (t as () => unknown)() : t ?? null; };
+    query.maybeSingle = async () => ({ data: result(), error: null });
+    query.single = query.maybeSingle;
+    query.then = (resolve: (v: unknown) => unknown) => resolve({ data: result(), error: null, count: Array.isArray(result()) ? (result() as unknown[]).length : 0 });
+    return query;
   };
+  return { db: { auth: { getUser: async () => ({ data: { user }, error: null }) }, from, rpc: async () => ({ data: false, error: null }) }, calls };
+}
+const outboundEvent = (body: unknown) => ({ httpMethod: 'POST', headers: { authorization: 'fixture-only' }, body: JSON.stringify(body) });
+function outbound(tables: Record<string, unknown>) {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 'call' }) });
   const app = handler('netlify/functions/make-outbound-call.ts', {
-    createClient: () => db, fetch, authenticateRequest: async () => ({ user: { id: 'caller' } }),
+    createClient: () => fakeDb(tables).db, fetch, authenticateRequest: async () => ({ user: { id: 'caller' } }),
     forbiddenResponse: (error: string) => ({ statusCode: 403, body: error }), corsHeaders: {},
-    createVapiAssistantConfig: () => ({}), summarizeForLog: () => 'redacted',
+    createVapiAssistantConfig: () => ({}),
   });
-  const run = app.exported.handler as (event: unknown) => Promise<{ statusCode: number }>;
-  const result = await run({ httpMethod: 'POST', headers: { authorization: 'fixture-only' }, body: JSON.stringify({ assistant: { name: 'Agent' }, user: { phoneNumber: '+16475235895' } }) });
-  expect(result.statusCode).toBe(403);
+  return { fetch, run: app.exported.handler as (event: unknown) => Promise<{ statusCode: number }> };
+}
+const ownContact = { id: 'contact', campaign_id: 'campaign', phone_number: '+16475235895', first_name: 'Sam', last_name: 'Lee', metadata: {} };
+
+it('outbound handler denies depleted accounts and dispatches only after verifying available credits', async () => {
+  let creditsUsed = 60;
+  const { fetch, run } = outbound({
+    agent_configs: { id: 'agent', user_id: 'caller' }, user_subscriptions: { status: 'active' },
+    user_credits: () => ({ plan_credits: 60, credits_used: creditsUsed }),
+    campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [],
+  });
+  expect((await run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
   expect(fetch).not.toHaveBeenCalled();
   creditsUsed = 59;
-  const allowed = await run({ httpMethod: 'POST', headers: { authorization: 'fixture-only' }, body: JSON.stringify({ assistant: { name: 'Agent' }, user: { phoneNumber: '+16475235895' } }) });
-  expect(allowed.statusCode).toBe(200);
+  expect((await run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(200);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('outbound calls dial only a saved contact from the callers own campaign, never a number from the request', async () => {
+  const base = { agent_configs: { id: 'agent', user_id: 'caller' }, user_subscriptions: { status: 'active' }, user_credits: { plan_credits: 60, credits_used: 0 } };
+  const noContact = outbound({ ...base });
+  expect((await noContact.run(outboundEvent({ assistant: { name: 'Agent' }, user: { phoneNumber: '+19005550100' } }))).statusCode).toBe(400);
+  const foreign = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'someone-else' }, do_not_call_entries: [] });
+  expect((await foreign.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
+  const blocked = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [{ phone_number: '(647) 523-5895' }] });
+  expect((await blocked.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
+  for (const attempt of [noContact, foreign, blocked]) expect(attempt.fetch).not.toHaveBeenCalled();
+  const own = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [] });
+  expect((await own.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact', user: { phoneNumber: '+19005550100', metadata: { number: '+19005550100' } } }))).statusCode).toBe(200);
+  expect(JSON.parse(own.fetch.mock.calls[0][1].body).customer.number).toBe('+16475235895');
+});
+
+it('live calls transfer only to numbers the owner saved', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  const { db } = fakeDb({
+    active_calls: { id: 'call', user_id: 'caller', vapi_call_id: 'vapi', status: 'in-progress' },
+    agent_configs: [{ transfer_directory: { Marcel: { number: '6475235895' } } }], team_members: [], profiles: { phone_number: null },
+  });
+  const app = handler('supabase/functions/mobile-transfer-call/index.ts', { createClient: () => db, fetch, corsHeaders: {} });
+  expect((await app.request(request({ active_call_id: 'call', destination: '+19005550100' }))).status).toBe(403);
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await app.request(request({ active_call_id: 'call', destination: '+16475235895' }))).status).toBe(200);
+  expect(JSON.parse(fetch.mock.calls[0][1].body).destination.number).toBe('+16475235895');
+});
+
+it('checkout sells only listed active plans and lets the plan, not the request, pick the mode', async () => {
+  const create = vi.fn().mockResolvedValue({ url: 'https://checkout.invalid' });
+  let plan: unknown = null;
+  const { db } = fakeDb({ subscription_plans: () => plan });
+  const app = handler('supabase/functions/create-checkout/index.ts', {
+    createClient: () => db,
+    Stripe: class { customers = { list: async () => ({ data: [{ id: 'cus' }] }) }; checkout = { sessions: { create } }; },
+    Deno: { env: { get: (key: string) => key === 'APP_URL' ? 'https://getringster.com' : 'fixture-value' } },
+  });
+  expect((await app.request(request({ priceId: 'price_one_cent', mode: 'payment' }))).status).toBe(400);
+  expect(create).not.toHaveBeenCalled();
+  plan = { is_active: true, billing_interval: 'one_time', stripe_price_id: 'price_addon' };
+  expect((await app.request(request({ priceId: 'price_addon', mode: 'subscription' }))).status).toBe(200);
+  expect(create.mock.calls[0][0]).toMatchObject({ mode: 'payment', line_items: [{ price: 'price_addon', quantity: 1 }] });
+});
+
+it('a revoked teammate cannot rejoin with an old invite', async () => {
+  let activated: unknown[] = [];
+  const { db } = fakeDb({
+    team_invites: { id: 'invite', team_member_id: 'member', owner_user_id: 'owner', email: 'caller@example.test', accepted_at: null, expires_at: '2999-01-01' },
+    team_members: () => activated,
+  });
+  const app = handler('supabase/functions/accept-team-invite/index.ts', { createClient: () => db, corsHeaders: {}, crypto, TextEncoder, Uint8Array });
+  expect((await app.request(request({ token: 'token' }))).status).toBe(410);
+  activated = [{ id: 'member' }];
+  expect((await app.request(request({ token: 'token' }))).status).toBe(200);
+});
+
+it.each(['vapi-calendar-tool', 'verify-phone'])('%s refuses callers without the voice provider secret', async name => {
+  const { db, calls } = fakeDb({});
+  const app = handler(`supabase/functions/${name}/index.ts`, { createClient: () => db });
+  expect((await app.request(request({ type: 'function_call', phone_number: '+16475235895', verification_code: '000000' }, false))).status).toBe(401);
+  expect(calls).toHaveLength(0);
+});
+
+it('team invitations escape the inviters name', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true });
+  const { db } = fakeDb({ user_subscriptions: { plan: { max_team_members: 3 } }, team_members: { id: 'member' } },
+    { id: 'caller', email: 'caller@example.test', user_metadata: { full_name: '<img src=x onerror=alert(1)>' } });
+  const app = handler('supabase/functions/invite-team-member/index.ts', { createClient: () => db, fetch, corsHeaders: {}, crypto, TextEncoder, Uint8Array });
+  expect((await app.request(request({ email: 'mate@example.test', role: 'viewer' }))).status).toBe(200);
+  const html = JSON.parse(fetch.mock.calls[0][1].body).html;
+  expect(html).not.toContain('<img');
+  expect(html).toContain('&lt;img');
 });

@@ -123,6 +123,10 @@ Deno.serve(async (req) => {
       const { data: p } = await db.from("partner_prospects").select("*").eq("id", body.prospect_id).maybeSingle();
       if (!p || p.partner_id !== partner.id || p.protection_status !== "protected") return json({ error: "This prospect can't be booked." }, 400);
       if (["signed_up", "paying", "lost"].includes(p.status)) return json({ error: "This prospect can't be booked." }, 400);
+      // One upcoming demo per prospect, so an invite can't be sent to the same person over and over.
+      const { count: upcoming } = await db.from("partner_demos").select("id", { count: "exact", head: true })
+        .eq("prospect_id", p.id).eq("status", "booked").gt("slot_start", new Date().toISOString());
+      if ((upcoming ?? 0) > 0) return json({ error: "This prospect already has a demo booked." }, 409);
       const { s, integ, calendarId } = await context(db);
       const start = new Date(body.slot_start);
       const { slots } = await openSlots(db);

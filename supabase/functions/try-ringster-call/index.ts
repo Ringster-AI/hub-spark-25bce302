@@ -89,9 +89,10 @@ Deno.serve(async (req) => {
     if (phoneErr) console.error('Phone rate-limit query error', phoneErr);
 
     if ((phoneCount ?? 0) >= PHONE_LIMIT_PER_HOUR) {
+      // Same answer as a normal request, so nobody can test whether a number was called recently.
       return new Response(
-        JSON.stringify({ error: 'This number has already been called recently. Please try again later.' }),
-        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        JSON.stringify({ ok: true }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
 
@@ -118,7 +119,7 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, upstream: text.slice(0, 500) }),
+      JSON.stringify({ ok: true }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     );
   } catch (err) {

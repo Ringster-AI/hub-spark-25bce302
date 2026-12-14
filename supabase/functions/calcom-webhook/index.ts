@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
     const triggerEvent: string = payload.triggerEvent;
     const data = payload.payload || {};
 
-    console.log('Cal.com webhook:', triggerEvent, JSON.stringify(data).slice(0, 500));
+    console.log('Cal.com webhook:', triggerEvent);
 
     const externalId = String(data.uid || data.id || '');
     const startTime = data.startTime;

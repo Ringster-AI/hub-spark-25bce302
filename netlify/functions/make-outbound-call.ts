@@ -4,7 +4,6 @@ import { createClient } from '@supabase/supabase-js';
 import { createVapiAssistantConfig } from './services/vapi-config';
 import { authenticateRequest, corsHeaders, unauthorizedResponse, forbiddenResponse } from './utils/auth';
 import { outboundAllowed } from './utils/outbound-entitlement';
-import { summarizeForLog } from './utils/redact';
 
 const supabaseUrl = process.env.SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -39,9 +38,9 @@ export const handler: Handler = async (event) => {
 
   try {
     const payload = JSON.parse(event.body || '{}');
-    const { user, assistant } = payload;
+    const { assistant, contactId } = payload;
 
-    if (!assistant || !user || !user.phoneNumber) {
+    if (!assistant || typeof contactId !== 'string' || !contactId) {
       return {
         statusCode: 400,
         headers: corsHeaders,
@@ -79,6 +78,30 @@ export const handler: Handler = async (event) => {
       return forbiddenResponse('An active subscription and available call credits are required');
     }
 
+    // SECURITY: the number to dial is never taken from the request. It is read from
+    // a saved contact in a campaign the signed-in user owns.
+    const { data: contact } = await supabase
+      .from('campaign_contacts')
+      .select('id, campaign_id, phone_number, first_name, last_name, metadata')
+      .eq('id', contactId)
+      .maybeSingle();
+    const { data: contactCampaign } = contact
+      ? await supabase.from('campaigns').select('id, user_id').eq('id', contact.campaign_id).maybeSingle()
+      : { data: null };
+    if (!contact?.phone_number || !contactCampaign || contactCampaign.user_id !== authResult.user.id) {
+      return forbiddenResponse('Calls can only be placed to contacts in your own campaigns');
+    }
+
+    // Respect the account's Do Not Call list.
+    const dialDigits = (n: unknown) => String(n ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    const { data: dncRows } = await supabase
+      .from('do_not_call_entries')
+      .select('phone_number')
+      .eq('user_id', authResult.user.id);
+    if ((dncRows ?? []).some((row: { phone_number: string }) => dialDigits(row.phone_number) === dialDigits(contact.phone_number))) {
+      return forbiddenResponse('This contact is on your Do Not Call list');
+    }
+
     // Use fixed outbound number to save costs
     const fixedOutboundNumber = '+16204458363';
 
@@ -100,15 +123,16 @@ export const handler: Handler = async (event) => {
         twilioPhoneNumber: fixedOutboundNumber
       },
       customer: {
-        number: user.phoneNumber,
-        firstName: user.firstName || '',
-        lastName: user.lastName || '',
-        ...user.metadata // Include all metadata from the CSV directly
+        ...(contact.metadata && typeof contact.metadata === 'object' && !Array.isArray(contact.metadata) ? contact.metadata : {}),
+        number: contact.phone_number,
+        firstName: contact.first_name || '',
+        lastName: contact.last_name || '',
       },
       phoneNumberId: undefined // Using shared number, no specific SID needed
     };
 
-    console.log('Making outbound call with payload:', summarizeForLog(vapiPayload));
+    // Identifiers only: contact details (names, numbers, addresses) stay out of the logs.
+    console.log('Making outbound call', { agentId: agentData.id, contactId: contact.id });
 
     // Send POST request to webhook
     const response = await fetch(outboundCallWebhook, {
@@ -126,7 +150,7 @@ export const handler: Handler = async (event) => {
     }
 
     const webhookResponse = await response.json();
-    console.log('Webhook response:', webhookResponse);
+    console.log('Outbound call accepted by the call provider');
 
     return {
       statusCode: 200,

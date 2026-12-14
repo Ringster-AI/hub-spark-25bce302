@@ -45,10 +45,17 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "Invite is for a different email address" }), { status: 403, headers: jsonHeaders });
     }
 
+    // A revoked (or already active) membership can't be switched on by an old invite.
     const now = new Date().toISOString();
-    await admin.from("team_members")
+    const { data: activated, error: actErr } = await admin.from("team_members")
       .update({ status: "active", member_user_id: user.id, accepted_at: now })
-      .eq("id", invite.team_member_id);
+      .eq("id", invite.team_member_id)
+      .eq("status", "pending")
+      .select("id");
+    if (actErr) throw actErr;
+    if (!activated?.length) {
+      return new Response(JSON.stringify({ error: "This invite is no longer valid. Ask for a new one." }), { status: 410, headers: jsonHeaders });
+    }
     await admin.from("team_invites").update({ accepted_at: now }).eq("id", invite.id);
 
     return new Response(JSON.stringify({ ok: true, owner_user_id: invite.owner_user_id }), { headers: jsonHeaders });

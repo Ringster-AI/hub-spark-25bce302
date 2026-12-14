@@ -225,7 +225,7 @@ serve(async (req) => {
           );
         }
 
-        console.log(`✅ Processed ${event.type} for ${customer.email}`);
+        console.log(`✅ Processed ${event.type} for customer ${customer.id}`);
         break;
       }
 

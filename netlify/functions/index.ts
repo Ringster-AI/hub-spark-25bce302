@@ -2,6 +2,7 @@ import express from 'express'
 import cors from 'cors'
 import { ElevenLabsAPI } from './services/elevenlabs'
 import dotenv from 'dotenv'
+import { authenticateRequest } from './utils/auth'
 
 dotenv.config()
 
@@ -21,13 +22,26 @@ app.use(express.json())
 // Initialize ElevenLabs API with your API key
 const elevenLabs = new ElevenLabsAPI(process.env.ELEVENLABS_API_KEY!)
 
+// Every endpoint here spends paid voice credits, so a signed-in user is required.
+app.use('/api', async (req, res, next) => {
+  if (req.method === 'OPTIONS') return next()
+  const auth = await authenticateRequest(req.headers.authorization)
+  if (auth.error || !auth.user) {
+    return res.status(401).json({ error: 'Authentication required' })
+  }
+  next()
+})
+
 // Endpoint to generate and stream audio
 app.post('/api/text-to-speech', async (req, res) => {
   try {
     const { text, voiceId } = req.body
 
-    if (!text || !voiceId) {
+    if (typeof text !== 'string' || typeof voiceId !== 'string' || !text.trim() || !/^[A-Za-z0-9]{1,64}$/.test(voiceId)) {
       return res.status(400).json({ error: 'Missing required parameters' })
+    }
+    if (text.length > 1000) {
+      return res.status(400).json({ error: 'Text is too long' })
     }
 
     // Get the audio stream from ElevenLabs

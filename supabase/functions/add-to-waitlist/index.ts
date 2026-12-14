@@ -19,7 +19,7 @@ serve(async (req) => {
 
   try {
     const { email } = await req.json() as WaitlistRequest;
-    console.log('Processing waitlist submission:', email);
+    console.log('Processing waitlist submission');
 
     if (!email) {
       console.error('No email provided');

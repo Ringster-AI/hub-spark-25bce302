@@ -1215,7 +1215,8 @@ Deno.serve(async (req) => {
     const body = await req.json()
     const { action, ...params } = body
     const requestId = `cal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    console.log(`[${requestId}] vapi-calendar-api action=${action}`, { params: { ...params, assistant_id: params.assistant_id?.slice(0, 8) + '...' } })
+    // Field names only: appointment requests carry attendee contact details.
+    console.log(`[${requestId}] vapi-calendar-api action=${action}`, { fields: Object.keys(params) })
 
     let result: any
 

@@ -54,7 +54,7 @@ serve(async (req) => {
     const { email, accessToken, refreshToken, expiresAt, scopes, userId } = requestBody;
     
     console.log(`[${requestId}] Received token data:`, { 
-      email, 
+      hasEmail: !!email, 
       hasAccessToken: !!accessToken, 
       hasRefreshToken: !!refreshToken, 
       expiresAt, 

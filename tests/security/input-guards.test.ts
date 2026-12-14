@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blogInput, callerSmsNumber, checkoutOrigin, demoInviteDescription, escapeHtml, feedbackInput, verificationCode } from '../../supabase/functions/_shared/security-inputs';
+import { approvedCheckoutMode, assistantBelongsToAgent, blogInput, callerSmsNumber, checkoutOrigin, contactInviteEmail, demoInviteDescription, escapeHtml, feedbackInput, transferDestinationAllowed, transferDirectoryNumbers, verificationCode } from '../../supabase/functions/_shared/security-inputs';
 import { authorizeScheduledEmail } from '../../supabase/functions/_shared/scheduled-email-auth';
 import { outboundAllowed } from '../../netlify/functions/utils/outbound-entitlement';
 import { summarizeForLog } from '../../netlify/functions/utils/redact';
@@ -76,5 +76,32 @@ describe('selected security input protections', () => {
     expect(await authorizeScheduledEmail(request('t'.repeat(72)), { rpc }, job)).toBe(false);
     rpc.mockResolvedValue({ data: true, error: 'failure' });
     expect(await authorizeScheduledEmail(request('t'.repeat(72)), { rpc }, job)).toBe(false);
+  });
+  it('transfers match saved numbers regardless of formatting and reject everything else', () => {
+    const saved = [...transferDirectoryNumbers({ Marcel: { number: '(647) 523-5895' }, Broken: null }), null, '+16204458363'];
+    expect(transferDestinationAllowed('+16475235895', saved)).toBe(true);
+    expect(transferDestinationAllowed('+16204458363', saved)).toBe(true);
+    expect(transferDestinationAllowed('+19005550100', saved)).toBe(false);
+    expect(transferDestinationAllowed('+16475235895', [])).toBe(false);
+  });
+  it('checkout accepts only an active listed price', () => {
+    expect(approvedCheckoutMode({ is_active: true, billing_interval: 'month', stripe_price_id: 'price_a' }, 'price_a')).toBe('subscription');
+    expect(approvedCheckoutMode({ is_active: true, billing_interval: 'one_time', stripe_price_id: 'price_b' }, 'price_b')).toBe('payment');
+    expect(approvedCheckoutMode({ is_active: false, billing_interval: 'month', stripe_price_id: 'price_a' }, 'price_a')).toBeNull();
+    expect(approvedCheckoutMode({ is_active: true, billing_interval: 'month', stripe_price_id: 'price_a' }, 'price_other')).toBeNull();
+    expect(approvedCheckoutMode(null, 'price_a')).toBeNull();
+  });
+  it('calendar invitations go only to the email saved on the contact', () => {
+    expect(contactInviteEmail('Sam@Example.test', { email: 'sam@example.test' })).toBe('sam@example.test');
+    expect(contactInviteEmail('stranger@example.test', { email: 'sam@example.test' })).toBeUndefined();
+    expect(contactInviteEmail('stranger@example.test', {})).toBeUndefined();
+    expect(contactInviteEmail(undefined, { email: 'sam@example.test' })).toBeUndefined();
+  });
+  it('an assistant is only changed when it is tagged for the same agent and owner', () => {
+    const agent = { id: 'agent', user_id: 'owner' };
+    expect(assistantBelongsToAgent({ metadata: { agent_id: 'agent', user_id: 'owner' } }, agent)).toBe(true);
+    expect(assistantBelongsToAgent({ metadata: { agent_id: 'other', user_id: 'owner' } }, agent)).toBe(false);
+    expect(assistantBelongsToAgent({}, agent)).toBe(false);
+    expect(assistantBelongsToAgent(null, agent)).toBe(false);
   });
 });

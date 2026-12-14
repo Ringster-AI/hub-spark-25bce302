@@ -2,6 +2,7 @@
 // Verifies caller is owner OR active team member with can_transfer=true.
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { transferDestinationAllowed, transferDirectoryNumbers } from "../_shared/security-inputs.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -52,6 +53,25 @@ Deno.serve(async (req) => {
       allowed = !!tm?.can_transfer;
     }
     if (!allowed) return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: jsonHeaders });
+
+    // The destination must be a number the account owner already saved:
+    // an agent's transfer directory, a teammate's phone, or the owner's own phone.
+    const [{ data: agents }, { data: team }, { data: ownerProfile }] = await Promise.all([
+      admin.from("agent_configs").select("transfer_directory").eq("user_id", ac.user_id),
+      admin.from("team_members").select("phone_number").eq("owner_user_id", ac.user_id).neq("status", "revoked"),
+      admin.from("profiles").select("phone_number").eq("id", ac.user_id).maybeSingle(),
+    ]);
+    const savedNumbers = [
+      ...(agents ?? []).flatMap((a: any) => transferDirectoryNumbers(a.transfer_directory)),
+      ...(team ?? []).map((t: any) => t.phone_number),
+      ownerProfile?.phone_number,
+    ];
+    if (!transferDestinationAllowed(destination, savedNumbers)) {
+      return new Response(
+        JSON.stringify({ error: "Calls can only be transferred to a number saved in your transfer directory or team." }),
+        { status: 403, headers: jsonHeaders },
+      );
+    }
 
     if (!VAPI_API_KEY) return new Response(JSON.stringify({ error: "VAPI_API_KEY not configured" }), { status: 500, headers: jsonHeaders });
 

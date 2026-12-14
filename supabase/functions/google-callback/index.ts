@@ -108,7 +108,7 @@ serve(async (req) => {
       // Get user info from Google
       try {
         const userInfo = await fetchUserInfo(tokenData.access_token, requestId);
-        console.log(`[${requestId}] User info retrieved: ${userInfo.email}`);
+        console.log(`[${requestId}] User info retrieved`);
 
         // Calculate token expiration time with 5 minute buffer
         const expiresInSeconds = tokenData.expires_in - 300; // 5 minute buffer

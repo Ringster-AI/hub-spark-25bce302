@@ -64,7 +64,7 @@ serve(async (req) => {
       );
     }
     
-    console.log(`[${requestId}] Found integration for email: ${integration.email}`);
+    console.log(`[${requestId}] Found integration ${integration.id}`);
     
     // Decrypt tokens if they're encrypted
     let storedAccessToken = integration.access_token;

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { decryptToken, encryptToken, isEncrypted } from "../_shared/crypto.ts";
+import { contactInviteEmail } from "../_shared/security-inputs.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -235,7 +236,7 @@ const handler = async (req: Request): Promise<Response> => {
     // Contact must belong to the same campaign
     const { data: contact } = await supabase
       .from("campaign_contacts")
-      .select("id, campaign_id")
+      .select("id, campaign_id, metadata")
       .eq("id", booking.contact_id)
       .maybeSingle();
     if (!contact || contact.campaign_id !== booking.campaign_id) {
@@ -245,6 +246,13 @@ const handler = async (req: Request): Promise<Response> => {
       });
     }
 
+
+    // Invitations are only emailed to the address already saved on this contact.
+    // Any other address is kept on the booking record but never invited.
+    const invitedBooking: BookingRequest = {
+      ...booking,
+      attendee_email: contactInviteEmail(booking.attendee_email, contact.metadata),
+    };
 
     let calendarId: string | null = null;
     let calendarProvider: string | null = null;
@@ -294,14 +302,14 @@ const handler = async (req: Request): Promise<Response> => {
       if (calendarProvider === "google" && campaign?.user_id) {
         const tok = await getValidGoogleToken(supabase, campaign.user_id);
         if (tok) {
-          const ev = await createGoogleEvent(tok.accessToken, calendarId!, booking);
+          const ev = await createGoogleEvent(tok.accessToken, calendarId!, invitedBooking);
           externalEventId = ev.id;
           integrationId = tok.integrationId;
         }
       } else if (calendarProvider === "microsoft" && campaign?.user_id) {
         const tok = await getValidMicrosoftToken(supabase, campaign.user_id);
         if (tok) {
-          const ev = await createMicrosoftEvent(tok.accessToken, calendarId || "", booking);
+          const ev = await createMicrosoftEvent(tok.accessToken, calendarId || "", invitedBooking);
           externalEventId = ev.id;
           integrationId = tok.integrationId;
         }

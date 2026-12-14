@@ -4,7 +4,7 @@ export class DatabaseService {
   constructor(private supabase: SupabaseClient) {}
 
   async updateAgentWithPhoneNumber(agentId: string, phoneNumber: string, twilioSid: string) {
-    console.log(`Updating agent ${agentId} with phone number ${phoneNumber}`);
+    console.log(`Updating agent ${agentId} with its assigned phone number`);
     const { error } = await this.supabase
       .from('agent_configs')
       .update({

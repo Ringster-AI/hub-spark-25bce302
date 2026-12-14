@@ -50,6 +50,8 @@ export function CardActions({ campaign, onEditClick, onContactsClick, onDashboar
       // Make a single call through our Netlify function
       const contact = contacts[0]; // Take just the first contact
       const payload = {
+        // The server dials the number saved on this contact, not one sent from the browser.
+        contactId: contact.id,
         user: {
           firstName: contact.first_name,
           lastName: contact.last_name,

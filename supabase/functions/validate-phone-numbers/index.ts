@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
             ...validation
           };
         } catch (error) {
-          console.error(`Error validating ${item.phoneNumber}:`, error);
+          console.error('Error validating a phone number', { id: item.id, error: (error as Error)?.name ?? 'Error' });
           return {
             id: item.id,
             phoneNumber: item.phoneNumber,

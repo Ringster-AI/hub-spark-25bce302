@@ -40,10 +40,10 @@ serve(async (req) => {
 
     // Parse the request body
     const data: DemoRequest = await req.json()
-    console.log('Demo request received:', data)
 
     // Basic validation
-    if (!data.fullName || !data.email || !data.phone || !data.companyName) {
+    const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max
+    if (!data || !text(data.fullName, 200) || !text(data.email, 320) || !text(data.phone, 40) || !text(data.companyName, 200)) {
       return new Response(
         JSON.stringify({ error: 'Missing required fields' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -51,7 +51,7 @@ serve(async (req) => {
     }
 
     // Insert the demo request into the database
-    const { error: insertError } = await supabase
+    const { data: inserted, error: insertError } = await supabase
       .from('demo_requests')
       .insert({
         full_name: data.fullName,
@@ -64,6 +64,8 @@ serve(async (req) => {
         preferred_date: data.preferredDate,
         message: data.message
       })
+      .select('id')
+      .single()
 
     if (insertError) {
       console.error('Error inserting demo request:', insertError)
@@ -97,12 +99,12 @@ serve(async (req) => {
     }
 
     // Update the demo_requests record to mark it as forwarded
-    if (!insertError) {
+    // Only the row this request just created is marked, never other people's requests.
+    if (!insertError && inserted?.id) {
       await supabase
         .from('demo_requests')
         .update({ forwarded: true })
-        .eq('email', data.email)
-        .eq('full_name', data.fullName)
+        .eq('id', inserted.id)
     }
 
     return new Response(

@@ -233,7 +233,7 @@ async function handleWebhook(req: Request): Promise<Response> {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
-  console.log('Received auth event', { emailType, email: recipient, run_id })
+  console.log('Received auth event', { emailType, run_id })
 
   const EmailTemplate = EMAIL_TEMPLATES[emailType]
   if (!EmailTemplate) {
@@ -324,7 +324,7 @@ async function handleWebhook(req: Request): Promise<Response> {
     status: 'sent',
   })
 
-  console.log('Auth email sent', { emailType, email: recipient, run_id })
+  console.log('Auth email sent', { emailType, run_id })
 
   return new Response(
     JSON.stringify({ success: true, sent: true }),

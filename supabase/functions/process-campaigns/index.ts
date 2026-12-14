@@ -140,7 +140,8 @@ Deno.serve(async (req) => {
         const { count: attestationCount } = await supabase
           .from('campaign_consent_attestations')
           .select('id', { count: 'exact', head: true })
-          .eq('campaign_id', campaign.id);
+          .eq('campaign_id', campaign.id)
+          .eq('user_id', campaign.user_id);
 
         if (!attestationCount) {
           console.warn(`Campaign ${campaign.id} has no consent attestation — pausing`);

@@ -1,6 +1,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
+import { assistantBelongsToAgent } from "../_shared/security-inputs.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -83,6 +84,22 @@ serve(async (req) => {
     let vapiResponse;
     let vapiConfig;
 
+    // Before changing or deleting an existing assistant, confirm with the provider
+    // that it is tagged as this agent's. A stored ID alone is not proof of ownership.
+    if (agent.vapi_assistant_id && (action === 'update' || action === 'delete')) {
+      const lookup = await fetch(`https://api.vapi.ai/assistant/${encodeURIComponent(agent.vapi_assistant_id)}`, {
+        headers: { 'Authorization': `Bearer ${vapiApiKey}` },
+      });
+      const existing = lookup.ok ? await lookup.json().catch(() => null) : null;
+      if (!assistantBelongsToAgent(existing, agent)) {
+        console.error('Refusing to modify an assistant not tagged for this agent', { agentId });
+        return new Response(
+          JSON.stringify({ error: 'This agent needs to be re-saved from the Agents page before it can be synced.', success: false }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
     if (action === 'update' || action === 'create') {
       // Create the correct VAPI assistant configuration
       const vapiServerSecret = Deno.env.get('VAPI_SERVER_SECRET');
@@ -123,7 +140,6 @@ serve(async (req) => {
         },
       };
 
-      console.log('VAPI Configuration:', JSON.stringify(vapiConfig, null, 2));
     }
 
     if (action === 'update') {
@@ -131,7 +147,7 @@ serve(async (req) => {
       if (agent.vapi_assistant_id) {
         // Update existing assistant
         console.log('Updating existing VAPI assistant:', agent.vapi_assistant_id);
-        vapiResponse = await fetch(`https://api.vapi.ai/assistant/${agent.vapi_assistant_id}`, {
+        vapiResponse = await fetch(`https://api.vapi.ai/assistant/${encodeURIComponent(agent.vapi_assistant_id)}`, {
           method: 'PATCH',
           headers: {
             'Authorization': `Bearer ${vapiApiKey}`,
@@ -165,7 +181,7 @@ serve(async (req) => {
     } else if (action === 'delete' && agent.vapi_assistant_id) {
       // Delete assistant
       console.log('Deleting VAPI assistant:', agent.vapi_assistant_id);
-      vapiResponse = await fetch(`https://api.vapi.ai/assistant/${agent.vapi_assistant_id}`, {
+      vapiResponse = await fetch(`https://api.vapi.ai/assistant/${encodeURIComponent(agent.vapi_assistant_id)}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${vapiApiKey}`,
@@ -182,7 +198,7 @@ serve(async (req) => {
     let vapiData = null;
     if (vapiResponse && vapiResponse.headers.get('content-type')?.includes('application/json')) {
       vapiData = await vapiResponse.json();
-      console.log('VAPI response:', vapiData);
+      console.log('VAPI response received for assistant:', vapiData?.id);
     }
 
     // Update agent with VAPI assistant ID if we created/updated one

@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
     const event = payload.event as string; // e.g. "invitee.created" / "invitee.canceled"
     const resource = payload.payload || {};
 
-    console.log('Calendly webhook:', event, JSON.stringify(resource).slice(0, 500));
+    console.log('Calendly webhook:', event);
 
     const inviteeUri: string | undefined = resource.uri;
     const eventUri: string | undefined = resource.event;

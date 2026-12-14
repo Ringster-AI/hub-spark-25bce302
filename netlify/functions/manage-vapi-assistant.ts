@@ -845,7 +845,7 @@ export const handler: Handler = async (event) => {
       }
 
       if (hasTransferDirectory) {
-        console.log('Processing transfer tool for directory:', agent.transfer_directory)
+        console.log('Processing transfer tool for directory entries:', Object.keys(agent.transfer_directory).length)
         try {
           // Delete old transfer tool first to prevent duplicates / stale refs
           if (existingTransferToolId) {
@@ -1144,7 +1144,7 @@ export const handler: Handler = async (event) => {
       // Create transfer tool if directory exists
       let transferToolId: string | null = null
       if (agent.transfer_directory && typeof agent.transfer_directory === 'object' && Object.keys(agent.transfer_directory).length > 0) {
-        console.log('Creating transfer tool for directory:', agent.transfer_directory)
+        console.log('Creating transfer tool for directory entries:', Object.keys(agent.transfer_directory).length)
         try {
           const toolData = await withRetry(() => vapiService.createTransferTool(
             agent.transfer_directory as Record<string, any>,

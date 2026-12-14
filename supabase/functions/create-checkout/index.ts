@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from 'https://esm.sh/stripe@14.21.0';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 
-import { checkoutOrigin } from "../_shared/security-inputs.ts";
+import { approvedCheckoutMode, checkoutOrigin } from "../_shared/security-inputs.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -15,18 +15,17 @@ serve(async (req) => {
   }
 
   try {
-    const { priceId, mode: requestedMode } = await req.json();
-    if (!priceId) {
+    const { priceId } = await req.json();
+    if (!priceId || typeof priceId !== 'string') {
       throw new Error('Price ID is required');
     }
-    const mode: 'subscription' | 'payment' = requestedMode === 'payment' ? 'payment' : 'subscription';
 
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
     );
 
-    const authHeader = req.headers.get('Authorization')!;
+    const authHeader = req.headers.get('Authorization') ?? '';
     const token = authHeader.replace('Bearer ', '');
     const { data: { user } } = await supabaseClient.auth.getUser(token);
 
@@ -34,12 +33,30 @@ serve(async (req) => {
       throw new Error('User email not found');
     }
 
+    const adminClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    );
+
+    // The price must be an active plan on Ringster's own price list, and that
+    // plan (not the request) decides whether this is a subscription or a one-time purchase.
+    const { data: plan } = await adminClient
+      .from('subscription_plans')
+      .select('is_active, billing_interval, stripe_price_id')
+      .eq('stripe_price_id', priceId)
+      .eq('is_active', true)
+      .limit(1)
+      .maybeSingle();
+    const mode = approvedCheckoutMode(plan, priceId);
+    if (!mode) {
+      return new Response(
+        JSON.stringify({ error: 'This plan is not available for purchase.', code: 'plan_unavailable' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Block add-on repurchase while existing add-on credits remain unused
     if (mode === 'payment') {
-      const adminClient = createClient(
-        Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-      );
       const { data: hasUnused, error: rpcError } = await adminClient.rpc(
         'has_unused_addon_credits',
         { p_user_id: user.id }
