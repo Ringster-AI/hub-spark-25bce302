@@ -59,12 +59,12 @@ Deno.serve(async (req) => {
     const [{ data: agents }, { data: team }, { data: ownerProfile }] = await Promise.all([
       admin.from("agent_configs").select("transfer_directory").eq("user_id", ac.user_id),
       admin.from("team_members").select("phone_number").eq("owner_user_id", ac.user_id).neq("status", "revoked"),
-      admin.from("profiles").select("phone_number").eq("id", ac.user_id).maybeSingle(),
+      admin.from("profiles").select("phone").eq("id", ac.user_id).maybeSingle(),
     ]);
     const savedNumbers = [
       ...(agents ?? []).flatMap((a: any) => transferDirectoryNumbers(a.transfer_directory)),
       ...(team ?? []).map((t: any) => t.phone_number),
-      ownerProfile?.phone_number,
+      ownerProfile?.phone,
     ];
     if (!transferDestinationAllowed(destination, savedNumbers)) {
       return new Response(

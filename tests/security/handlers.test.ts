@@ -265,13 +265,40 @@ it('live calls transfer only to numbers the owner saved', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
   const { db } = fakeDb({
     active_calls: { id: 'call', user_id: 'caller', vapi_call_id: 'vapi', status: 'in-progress' },
-    agent_configs: [{ transfer_directory: { Marcel: { number: '6475235895' } } }], team_members: [], profiles: { phone_number: null },
+    agent_configs: [{ transfer_directory: { Marcel: { number: '6475235895' } } }], team_members: [], profiles: { phone: null },
   });
   const app = handler('supabase/functions/mobile-transfer-call/index.ts', { createClient: () => db, fetch, corsHeaders: {} });
   expect((await app.request(request({ active_call_id: 'call', destination: '+19005550100' }))).status).toBe(403);
   expect(fetch).not.toHaveBeenCalled();
   expect((await app.request(request({ active_call_id: 'call', destination: '+16475235895' }))).status).toBe(200);
   expect(JSON.parse(fetch.mock.calls[0][1].body).destination.number).toBe('+16475235895');
+});
+
+it('live calls can transfer to the owner phone without a directory or teammate entry', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  const { db, calls } = fakeDb({
+    active_calls: { id: 'call', user_id: 'caller', vapi_call_id: 'vapi', status: 'in-progress' },
+    agent_configs: [], team_members: [], profiles: { phone: '6475235895' },
+  });
+  const app = handler('supabase/functions/mobile-transfer-call/index.ts', { createClient: () => db, fetch, corsHeaders: {} });
+  expect((await app.request(request({ active_call_id: 'call', destination: '+16475235895' }))).status).toBe(200);
+  expect(calls).toContainEqual(['profiles', 'select', 'phone']);
+  expect(calls).toContainEqual(['profiles', 'eq', 'id', 'caller']);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ type: 'transfer', destination: { type: 'number', number: '+16475235895' } });
+  fetch.mockClear();
+  expect((await app.request(request({ active_call_id: 'call', destination: '+19005550100' }))).status).toBe(403);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([null, ''])('a missing owner phone (%s) does not allow arbitrary transfers', async phone => {
+  const fetch = vi.fn();
+  const { db } = fakeDb({
+    active_calls: { id: 'call', user_id: 'caller', vapi_call_id: 'vapi', status: 'in-progress' },
+    agent_configs: [], team_members: [], profiles: { phone },
+  });
+  const app = handler('supabase/functions/mobile-transfer-call/index.ts', { createClient: () => db, fetch, corsHeaders: {} });
+  expect((await app.request(request({ active_call_id: 'call', destination: '+16475235895' }))).status).toBe(403);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('checkout sells only listed active plans and lets the plan, not the request, pick the mode', async () => {
