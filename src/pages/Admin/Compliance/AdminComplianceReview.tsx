@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { CampaignConsentReview } from "./CampaignConsentReview";
 
 type Level = "low" | "medium" | "high";
 interface Finding {
@@ -111,7 +112,13 @@ export default function AdminComplianceReview() {
         </p>
       </div>
 
-      <div className="space-y-3">
+      <CampaignConsentReview />
+
+      <div className="border-t pt-6 space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold">Call transcript risk screen</h2>
+          <p className="text-sm text-muted-foreground mt-1">Check a transcript for potential consent, disclosure, and Do Not Call risks.</p>
+        </div>
         <Textarea
           value={transcript}
           onChange={(e) => setTranscript(e.target.value)}

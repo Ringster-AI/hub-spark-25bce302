@@ -11,7 +11,6 @@ import {
   Sparkles, 
   ArrowLeft, 
   Users, 
-  Play, 
   Calendar,
   MessageCircle,
   Target,
@@ -23,7 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-type BuilderStep = 'wizard' | 'flow' | 'contacts' | 'schedule' | 'dashboard';
+type BuilderStep = 'wizard' | 'flow' | 'contacts' | 'schedule' | 'review' | 'dashboard';
 
 interface Contact {
   id: string;
@@ -65,7 +64,8 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
     wizard: { title: 'Campaign Setup', icon: Sparkles, description: 'Tell us about your campaign' },
     flow: { title: 'Build Conversation', icon: GitBranch, description: 'Design your agent\'s flow' },
     contacts: { title: 'Add Contacts', icon: Users, description: 'Upload your contact list' },
-    schedule: { title: 'Schedule & Launch', icon: Calendar, description: 'When to start calling' },
+    schedule: { title: 'Schedule & Review', icon: Calendar, description: 'Choose timing and submit consent evidence' },
+    review: { title: 'Consent Review', icon: ShieldCheck, description: 'Administrator approval is required before calling' },
     dashboard: { title: 'Live Dashboard', icon: Target, description: 'Monitor performance' }
   };
 
@@ -309,7 +309,7 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
     if (!consentAttested) {
       toast({
         title: "Consent attestation required",
-        description: "Confirm you have prior express consent for this list before launching.",
+        description: "Confirm you have prior express consent for this list before submitting for review.",
         variant: "destructive",
       });
       return;
@@ -320,29 +320,14 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
       if (!session) {
         toast({
           title: "Authentication required",
-          description: "Please log in again to launch this campaign.",
+          description: "Please log in again to submit this campaign.",
           variant: "destructive",
         });
         return;
       }
 
-      // Record the consent attestation before any calls can be placed.
-      const { error: attestationError } = await supabase
-        .from("campaign_consent_attestations")
-        .insert({
-          campaign_id: campaignId,
-          user_id: session.user.id,
-          attested_by_email: session.user.email,
-          consent_source: consentSource,
-          consent_notes: consentNotes || null,
-          contact_count: contacts.length,
-          user_agent: navigator.userAgent,
-        });
-
-      if (attestationError) throw attestationError;
-
-
-      // Save contacts to database first
+      // Save contacts and the requested schedule while the campaign remains a
+      // draft. The approval function activates it only after an admin review.
       if (contacts.length > 0) {
         const { error: contactsError } = await supabase
           .from("campaign_contacts")
@@ -356,50 +341,51 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
               status: 'pending'
             }))
           );
-
         if (contactsError) throw contactsError;
       }
 
-      // Update campaign with schedule information
       const updateData: any = {
-        status: scheduleType === 'now' ? 'running' : 'scheduled',
+        status: 'draft',
         config: {
           ...wizardData,
+          requestedStatus: scheduleType === 'now' ? 'running' : 'scheduled',
           businessHours,
           retrySettings: {
             maxAttempts: 3,
-            retryDelayMinutes: [60, 180, 360], // 1hr, 3hr, 6hr delays
+            retryDelayMinutes: [60, 180, 360],
             respectBusinessHours: true
           }
         }
       };
-
       if (scheduleType === 'scheduled' && scheduledDateTime) {
         updateData.scheduled_start = scheduledDateTime.toISOString();
       }
 
-      const { error } = await supabase
-        .from("campaigns")
-        .update(updateData)
-        .eq('id', campaignId);
-
+      const { error } = await supabase.from("campaigns").update(updateData).eq('id', campaignId);
       if (error) throw error;
 
-      setCampaignStatus(scheduleType === 'now' ? 'running' : 'scheduled');
-      setCurrentStep('dashboard');
+      const { error: attestationError } = await supabase
+        .from("campaign_consent_attestations")
+        .insert({
+          campaign_id: campaignId,
+          user_id: session.user.id,
+          attested_by_email: session.user.email,
+          consent_source: consentSource,
+          consent_notes: consentNotes || null,
+          contact_count: contacts.length,
+          user_agent: navigator.userAgent,
+        });
+      if (attestationError) throw attestationError;
+
+      setCurrentStep('review');
       queryClient.invalidateQueries({ queryKey: ["campaigns"] });
-      
-      const message = scheduleType === 'now' 
-        ? `Your agent is now calling ${contacts.length} contacts.`
-        : `Campaign scheduled for ${scheduledDateTime?.toLocaleString()}.`;
-      
       toast({
-        title: "Campaign launched! 🚀",
-        description: message
+        title: "Submitted for consent review",
+        description: "An administrator must approve the consent evidence before any calls can be placed."
       });
     } catch (error: any) {
       toast({
-        title: "Error launching campaign",
+        title: "Error submitting campaign",
         description: error.message,
         variant: "destructive",
       });
@@ -507,9 +493,9 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-2xl font-bold">Schedule & Launch</h2>
+                <h2 className="text-2xl font-bold">Schedule & Consent Review</h2>
                 <p className="text-muted-foreground">
-                  When should your agent start calling?
+                  Choose when your agent should start calling after consent is approved.
                 </p>
               </div>
               <Button variant="outline" onClick={() => setCurrentStep('contacts')}>
@@ -692,7 +678,7 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
 
                     <p className="text-xs text-muted-foreground">
                       Ringster enforces the 8am–9pm local calling window and your Do Not Call suppression list
-                      automatically. Campaigns without an attestation on file will not dial.
+                      automatically. A different administrator must approve the consent evidence before this campaign can dial.
                     </p>
                   </div>
 
@@ -701,14 +687,34 @@ export function NextGenCampaignBuilder({ onClose }: NextGenCampaignBuilderProps)
                     className="w-full bg-gradient-to-r from-primary to-primary-glow"
                     disabled={!consentAttested || (scheduleType === 'scheduled' && !scheduledDateTime)}
                   >
-                    <Play className="h-4 w-4 mr-2" />
-                    {scheduleType === 'now' ? 'Launch Campaign' : 'Schedule Campaign'}
+                    <ShieldCheck className="h-4 w-4 mr-2" />
+                    Submit for compliance review
                   </Button>
 
                 </CardContent>
               </Card>
             </div>
           </div>
+        );
+
+      case 'review':
+        return (
+          <Card className="max-w-2xl mx-auto">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="h-6 w-6 text-primary" /> Consent review submitted
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Your campaign is saved as a draft and cannot place calls yet. An administrator will review the consent source and evidence notes you supplied.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                If approved, the campaign will start or follow your requested schedule automatically. If rejected, it remains paused or in draft until new consent evidence is approved.
+              </p>
+              <Button onClick={onClose} className="w-full">Return to campaigns</Button>
+            </CardContent>
+          </Card>
         );
 
       case 'dashboard':

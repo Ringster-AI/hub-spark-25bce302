@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { expect, it, vi } from 'vitest';
 import * as inputs from '../../supabase/functions/_shared/security-inputs';
+import { z } from 'zod';
 import { outboundAllowed } from '../../netlify/functions/utils/outbound-entitlement';
 
 // Execute the real handler bodies with fake auth/providers, never deployment credentials.
@@ -145,7 +146,7 @@ function fakeDb(tables: Record<string, unknown>, user: unknown = { id: 'caller',
   const calls: unknown[][] = [];
   const from = (table: string) => {
     const query: any = {};
-    for (const method of ['select', 'eq', 'neq', 'gt', 'gte', 'limit', 'order', 'insert', 'update', 'upsert']) {
+    for (const method of ['select', 'eq', 'neq', 'not', 'gt', 'gte', 'limit', 'order', 'insert', 'update', 'upsert']) {
       query[method] = (...args: unknown[]) => { calls.push([table, method, ...args]); return query; };
     }
     const result = () => { const t = tables[table]; return typeof t === 'function' ? (t as () => unknown)() : t ?? null; };
@@ -173,7 +174,8 @@ it('outbound handler denies depleted accounts and dispatches only after verifyin
   const { fetch, run } = outbound({
     agent_configs: { id: 'agent', user_id: 'caller' }, user_subscriptions: { status: 'active' },
     user_credits: () => ({ plan_credits: 60, credits_used: creditsUsed }),
-    campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [],
+    campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' },
+    campaign_consent_attestations: [{ id: 'approved-consent' }], do_not_call_entries: [],
   });
   expect((await run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
   expect(fetch).not.toHaveBeenCalled();
@@ -188,12 +190,75 @@ it('outbound calls dial only a saved contact from the callers own campaign, neve
   expect((await noContact.run(outboundEvent({ assistant: { name: 'Agent' }, user: { phoneNumber: '+19005550100' } }))).statusCode).toBe(400);
   const foreign = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'someone-else' }, do_not_call_entries: [] });
   expect((await foreign.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
-  const blocked = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [{ phone_number: '(647) 523-5895' }] });
+  const blocked = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, campaign_consent_attestations: [{ id: 'approved-consent' }], do_not_call_entries: [{ phone_number: '(647) 523-5895' }] });
   expect((await blocked.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
   for (const attempt of [noContact, foreign, blocked]) expect(attempt.fetch).not.toHaveBeenCalled();
-  const own = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, do_not_call_entries: [] });
+  const own = outbound({ ...base, campaign_contacts: ownContact, campaigns: { id: 'campaign', user_id: 'caller' }, campaign_consent_attestations: [{ id: 'approved-consent' }], do_not_call_entries: [] });
   expect((await own.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact', user: { phoneNumber: '+19005550100', metadata: { number: '+19005550100' } } }))).statusCode).toBe(200);
   expect(JSON.parse(own.fetch.mock.calls[0][1].body).customer.number).toBe('+16475235895');
+});
+
+it('outbound calls refuse an owners unreviewed consent claim', async () => {
+  const app = outbound({
+    agent_configs: { id: 'agent', user_id: 'caller' }, user_subscriptions: { status: 'active' },
+    user_credits: { plan_credits: 60, credits_used: 0 }, campaign_contacts: ownContact,
+    campaigns: { id: 'campaign', user_id: 'caller' }, campaign_consent_attestations: [], do_not_call_entries: [],
+  });
+  expect((await app.run(outboundEvent({ assistant: { name: 'Agent' }, contactId: 'contact' }))).statusCode).toBe(403);
+  expect(app.fetch).not.toHaveBeenCalled();
+});
+
+it('demo calls require a verified code and use only the stored verified destination', async () => {
+  let verification: Record<string, unknown> = { status: 'invalid' };
+  const rpc = vi.fn(async (name: string) => name === 'create_try_ringster_call_request'
+    ? { data: '8c5b6e6a-e50b-45c6-a77f-cdf6a644c4ad', error: null }
+    : { data: [verification], error: null });
+  const from = () => {
+    const query: any = { select: () => query, eq: () => query, gte: () => query,
+      insert: async () => ({ error: null }),
+      then: (resolve: (value: unknown) => void) => resolve({ count: 0, error: null }) };
+    return query;
+  };
+  const fetch = vi.fn().mockResolvedValue({ ok: true });
+  const app = handler('supabase/functions/try-ringster-call/index.ts', {
+    createClient: () => ({ rpc, from }), fetch, z, corsHeaders: {},
+  });
+  const started = await app.request(request({
+    action: 'start', name: 'Sam', phone_number: '+16475235895', company: 'Acme',
+  }));
+  expect(started.status).toBe(200);
+  expect(fetch.mock.calls[0][0]).toContain('api.twilio.com');
+  expect(fetch.mock.calls[0][1].body.get('To')).toBe('+16475235895');
+
+  fetch.mockClear();
+  expect((await app.request(request({ action: 'verify', request_id: '8c5b6e6a-e50b-45c6-a77f-cdf6a644c4ad', verification_code: '111111' }))).status).toBe(400);
+  expect(fetch).not.toHaveBeenCalled();
+
+  verification = {
+    status: 'verified', phone_number: '+16475235895', contact_name: 'Sam', company: 'Acme', website: null,
+  };
+  const verified = await app.request(request({ action: 'verify', request_id: '8c5b6e6a-e50b-45c6-a77f-cdf6a644c4ad', verification_code: '123456' }));
+  expect(verified.status).toBe(200);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ name: 'Sam', phone_number: '+16475235895', company: 'Acme' });
+});
+
+it('campaign consent review is admin-only and records the verified reviewer', async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+  const db = {
+    auth: { getUser: async () => ({ data: { user: { id: 'verified-admin' } } }) },
+    from: () => {
+      const query: any = { select: () => query, eq: () => query, in: () => query,
+        limit: async () => ({ data: [{ role: 'admin' }], error: null }) };
+      return query;
+    }, rpc,
+  };
+  const app = handler('supabase/functions/review-campaign-consent/index.ts', { createClient: () => db, z, corsHeaders: {} });
+  expect((await app.request(request({ action: 'list' }, false))).status).toBe(401);
+  const result = await app.request(request({
+    action: 'review', attestation_id: '8c5b6e6a-e50b-45c6-a77f-cdf6a644c4ad', decision: 'approved', review_notes: 'Checked signed opt-in forms',
+  }));
+  expect(result.status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith('admin_review_campaign_consent', expect.objectContaining({ p_reviewed_by: 'verified-admin' }));
 });
 
 it('live calls transfer only to numbers the owner saved', async () => {

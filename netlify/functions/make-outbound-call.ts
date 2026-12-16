@@ -92,6 +92,20 @@ export const handler: Handler = async (event) => {
       return forbiddenResponse('Calls can only be placed to contacts in your own campaigns');
     }
 
+    // A customer's own consent claim cannot authorize a call. Require the
+    // independently reviewed attestation before manual or scheduled dispatch.
+    const { count: approvedConsent } = await supabase
+      .from('campaign_consent_attestations')
+      .select('id', { count: 'exact', head: true })
+      .eq('campaign_id', contactCampaign.id)
+      .eq('user_id', contactCampaign.user_id)
+      .eq('review_status', 'approved')
+      .not('reviewed_by', 'is', null)
+      .not('reviewed_at', 'is', null);
+    if (!approvedConsent) {
+      return forbiddenResponse('Campaign consent must be approved before calling contacts');
+    }
+
     // Respect the account's Do Not Call list.
     const dialDigits = (n: unknown) => String(n ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
     const { data: dncRows } = await supabase

@@ -3293,6 +3293,7 @@ export type Database = {
           p_attestation_id: string
           p_decision: string
           p_review_notes: string
+          p_reviewed_by: string
         }
         Returns: undefined
       }

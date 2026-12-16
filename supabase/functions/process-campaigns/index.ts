@@ -135,16 +135,19 @@ Deno.serve(async (req) => {
         const config = campaign.config || {};
         const businessHours = { ...DEFAULT_BUSINESS_HOURS, ...(config.businessHours || {}) };
 
-        // Guardrail: the campaign owner must have attested to having prior express
-        // consent for this list before a single call goes out.
+        // Guardrail: a different administrator must have approved the consent
+        // evidence. A campaign owner's own attestation is never sufficient.
         const { count: attestationCount } = await supabase
           .from('campaign_consent_attestations')
           .select('id', { count: 'exact', head: true })
           .eq('campaign_id', campaign.id)
-          .eq('user_id', campaign.user_id);
+          .eq('user_id', campaign.user_id)
+          .eq('review_status', 'approved')
+          .not('reviewed_by', 'is', null)
+          .not('reviewed_at', 'is', null);
 
         if (!attestationCount) {
-          console.warn(`Campaign ${campaign.id} has no consent attestation — pausing`);
+          console.warn(`Campaign ${campaign.id} has no approved consent review — pausing`);
           await supabase
             .from('campaigns')
             .update({ status: 'paused' })
