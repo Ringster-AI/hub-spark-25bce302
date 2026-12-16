@@ -580,6 +580,10 @@ export type Database = {
           created_at: string
           id: string
           ip_address: string | null
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           user_agent: string | null
           user_id: string
         }
@@ -594,6 +598,10 @@ export type Database = {
           created_at?: string
           id?: string
           ip_address?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           user_agent?: string | null
           user_id: string
         }
@@ -607,6 +615,10 @@ export type Database = {
           created_at?: string
           id?: string
           ip_address?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           user_agent?: string | null
           user_id?: string
         }
@@ -2980,6 +2992,55 @@ export type Database = {
         }
         Relationships: []
       }
+      try_ringster_call_requests: {
+        Row: {
+          attempts: number
+          company: string | null
+          contact_name: string
+          created_at: string
+          expires_at: string
+          id: string
+          ip_address: string | null
+          phone_number: string
+          status: string
+          updated_at: string
+          verification_code_hash: string
+          verified_at: string | null
+          website: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          company?: string | null
+          contact_name: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          ip_address?: string | null
+          phone_number: string
+          status?: string
+          updated_at?: string
+          verification_code_hash: string
+          verified_at?: string | null
+          website?: string | null
+        }
+        Update: {
+          attempts?: number
+          company?: string | null
+          contact_name?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          ip_address?: string | null
+          phone_number?: string
+          status?: string
+          updated_at?: string
+          verification_code_hash?: string
+          verified_at?: string | null
+          website?: string | null
+        }
+        Relationships: []
+      }
       usage_summary: {
         Row: {
           created_at: string | null
@@ -3227,6 +3288,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_review_campaign_consent: {
+        Args: {
+          p_attestation_id: string
+          p_decision: string
+          p_review_notes: string
+        }
+        Returns: undefined
+      }
       admin_set_demo_outcome: {
         Args: { p_demo: string; p_status: string }
         Returns: undefined
@@ -3277,6 +3346,17 @@ export type Database = {
       }
       create_phone_verification: {
         Args: { p_code: string; p_phone_number: string; p_ttl_minutes?: number }
+        Returns: string
+      }
+      create_try_ringster_call_request: {
+        Args: {
+          p_code: string
+          p_company: string
+          p_contact_name: string
+          p_ip_address: string
+          p_phone_number: string
+          p_website: string
+        }
         Returns: string
       }
       current_partner_id: { Args: Record<PropertyKey, never>; Returns: string }
@@ -3339,6 +3419,25 @@ export type Database = {
       issue_scheduled_email_authorization: {
         Args: { p_job_name: string }
         Returns: string
+      }
+      list_campaign_consent_reviews: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          attested_at: string
+          attested_by_email: string
+          campaign_id: string
+          campaign_name: string
+          consent_notes: string
+          consent_source: string
+          contact_count: number
+          id: string
+          requested_status: string
+          review_notes: string
+          review_status: string
+          reviewed_at: string
+          scheduled_start: string
+          user_id: string
+        }[]
       }
       migrate_google_integrations: {
         Args: Record<PropertyKey, never>
@@ -3516,6 +3615,16 @@ export type Database = {
         Returns: {
           status: string
           verification_id: string
+        }[]
+      }
+      verify_try_ringster_call_request: {
+        Args: { p_code: string; p_request_id: string }
+        Returns: {
+          company: string
+          contact_name: string
+          phone_number: string
+          status: string
+          website: string
         }[]
       }
     }
