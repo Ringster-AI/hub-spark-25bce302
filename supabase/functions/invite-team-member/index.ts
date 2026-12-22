@@ -1,6 +1,6 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { escapeHtml } from "../_shared/security-inputs.ts";
+import { escapeHtml, inviteSenderName } from "../_shared/security-inputs.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -27,6 +27,11 @@ Deno.serve(async (req) => {
     });
     const { data: { user }, error: authErr } = await userClient.auth.getUser();
     if (authErr || !user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
+
+    // Only a verified account may cause Ringster to email someone else.
+    if (!user.email_confirmed_at) {
+      return new Response(JSON.stringify({ error: "Confirm your email address before inviting teammates." }), { status: 403, headers: jsonHeaders });
+    }
 
     const body = await req.json().catch(() => ({}));
     const email = String(body.email ?? "").trim().toLowerCase();
@@ -56,6 +61,17 @@ Deno.serve(async (req) => {
       .eq("user_id", user.id)
       .maybeSingle();
     const seatsLimit = (sub?.plan as any)?.max_team_members ?? 0;
+
+    // Someone already on the team is not emailed again or reset to pending.
+    const { data: existing } = await admin
+      .from("team_members")
+      .select("status")
+      .eq("owner_user_id", user.id)
+      .eq("email", email)
+      .maybeSingle();
+    if (existing?.status === "active") {
+      return new Response(JSON.stringify({ error: "This person is already on your team." }), { status: 409, headers: jsonHeaders });
+    }
     const { count: seatsUsed } = await admin
       .from("team_members")
       .select("*", { count: "exact", head: true })
@@ -105,7 +121,8 @@ Deno.serve(async (req) => {
 
     // Fire email via Resend if configured
     if (RESEND_API_KEY) {
-      const rawOwnerName = String(user.user_metadata?.full_name ?? user.email ?? "Your teammate").replace(/[\r\n]+/g, " ").slice(0, 120);
+      // The name shown to the recipient is plain words only; links and markup are dropped.
+      const rawOwnerName = inviteSenderName(user.user_metadata?.full_name);
       const ownerName = escapeHtml(rawOwnerName);
       await fetch("https://api.resend.com/emails", {
         method: "POST",

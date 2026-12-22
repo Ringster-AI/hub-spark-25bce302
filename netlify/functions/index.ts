@@ -3,6 +3,7 @@ import cors from 'cors'
 import { ElevenLabsAPI } from './services/elevenlabs'
 import dotenv from 'dotenv'
 import { authenticateRequest } from './utils/auth'
+import { callerMayUseVoice } from './utils/voice-allowlist'
 
 dotenv.config()
 
@@ -29,6 +30,7 @@ app.use('/api', async (req, res, next) => {
   if (auth.error || !auth.user) {
     return res.status(401).json({ error: 'Authentication required' })
   }
+  res.locals.userId = auth.user.id
   next()
 })
 
@@ -42,6 +44,10 @@ app.post('/api/text-to-speech', async (req, res) => {
     }
     if (text.length > 1000) {
       return res.status(400).json({ error: 'Text is too long' })
+    }
+
+    if (!(await callerMayUseVoice(res.locals.userId, voiceId))) {
+      return res.status(403).json({ error: 'This voice is not available for your account' })
     }
 
     // Get the audio stream from ElevenLabs

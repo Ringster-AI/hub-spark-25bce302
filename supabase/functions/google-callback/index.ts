@@ -18,7 +18,6 @@ serve(async (req) => {
   const requestId = crypto.randomUUID();
   console.log(`[${requestId}] Google OAuth callback received`);
   console.log(`[${requestId}] Request method: ${req.method}`);
-  console.log(`[${requestId}] Request URL: ${req.url}`);
   
   // Handle CORS preflight request
   if (req.method === "OPTIONS") {
@@ -47,7 +46,7 @@ serve(async (req) => {
     const error = url.searchParams.get("error");
     const state = url.searchParams.get("state") || "";
     
-    console.log(`[${requestId}] Received OAuth callback with state: ${state}`);
+    console.log(`[${requestId}] Received OAuth callback, state present: ${!!state}`);
     console.log(`[${requestId}] Authorization code present: ${!!code}`);
     console.log(`[${requestId}] Error present: ${!!error}`);
     

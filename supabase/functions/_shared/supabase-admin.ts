@@ -21,7 +21,7 @@ export function createSupabaseAdmin() {
 export async function lookupOAuthState(state: string, requestId: string) {
   const supabase = createSupabaseAdmin();
   
-  console.log(`[${requestId}] Looking up state in database: ${state}`);
+  console.log(`[${requestId}] Looking up OAuth state`);
   const { data, error } = await supabase
     .from('oauth_states')
     .select('*')
@@ -29,7 +29,7 @@ export async function lookupOAuthState(state: string, requestId: string) {
     .single();
   
   if (error) {
-    console.error(`[${requestId}] Error fetching state data:`, error);
+    console.error(`[${requestId}] Error fetching state data`, { code: error.code });
     throw new Error(`State lookup failed: ${error.message}`);
   }
   
@@ -39,7 +39,6 @@ export async function lookupOAuthState(state: string, requestId: string) {
   }
   
   console.log(`[${requestId}] State data retrieved:`, {
-    state: data.state,
     hasCodeVerifier: !!data.code_verifier,
     hasReturnUrl: !!data.return_url,
     userId: data.user_id,

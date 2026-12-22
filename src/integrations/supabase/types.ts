@@ -3494,6 +3494,7 @@ export type Database = {
         }
         Returns: string
       }
+      partner_is_callers_own: { Args: { p_partner: string }; Returns: boolean }
       partner_is_self_referral: {
         Args: {
           p_account: string

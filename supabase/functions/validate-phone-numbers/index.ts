@@ -54,11 +54,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    );
-
     const { phoneNumbers } = await req.json() as { phoneNumbers: PhoneNumber[] };
 
     if (!phoneNumbers || !Array.isArray(phoneNumbers)) {
@@ -82,7 +77,7 @@ Deno.serve(async (req) => {
     const results: ValidationResult[] = await Promise.all(
       phoneNumbers.map(async (item) => {
         try {
-          const validation = await validatePhoneNumber(item.phoneNumber);
+          const validation = await validatePhoneNumber(String(item?.phoneNumber ?? ''));
           return {
             id: item.id,
             phoneNumber: item.phoneNumber,
@@ -189,57 +184,13 @@ async function validatePhoneNumber(phoneNumber: string): Promise<Omit<Validation
     }
   }
 
-  // Try Twilio Lookup API if available
-  const twilioAccountSid = Deno.env.get('TWILIO_ACCOUNT_SID');
-  const twilioAuthToken = Deno.env.get('TWILIO_AUTH_TOKEN');
-  
-  if (twilioAccountSid && twilioAuthToken && isValid) {
-    try {
-      const lookupResult = await validateWithTwilio(formatted, twilioAccountSid, twilioAuthToken);
-      if (lookupResult) {
-        return lookupResult;
-      }
-    } catch (error) {
-      console.log('Twilio lookup failed, using basic validation:', error.message);
-    }
-  }
-
+  // Numbers typed or uploaded by the caller are checked by format only: no paid
+  // carrier lookup is made for numbers that are not yet saved to the caller's account.
   return {
     isValid,
     format: formatPhoneNumber(formatted),
     lineType,
     carrier: 'Unknown'
-  };
-}
-
-async function validateWithTwilio(phoneNumber: string, accountSid: string, authToken: string) {
-  const url = `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(phoneNumber)}?Fields=line_type_intelligence,carrier`;
-  
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      'Authorization': `Basic ${btoa(`${accountSid}:${authToken}`)}`
-    }
-  });
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      return {
-        isValid: false,
-        format: phoneNumber,
-        error: 'Invalid phone number'
-      };
-    }
-    throw new Error(`Twilio API error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  
-  return {
-    isValid: data.valid,
-    format: data.phone_number || phoneNumber,
-    carrier: data.carrier?.name || 'Unknown',
-    lineType: data.line_type_intelligence?.type || 'unknown'
   };
 }
 

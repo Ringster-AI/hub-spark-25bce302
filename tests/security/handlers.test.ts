@@ -336,13 +336,20 @@ it.each(['vapi-calendar-tool', 'verify-phone'])('%s refuses callers without the 
   expect(calls).toHaveLength(0);
 });
 
-it('team invitations escape the inviters name', async () => {
+it('team invitations come only from confirmed accounts, carry no markup, and skip people already on the team', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true });
-  const { db } = fakeDb({ user_subscriptions: { plan: { max_team_members: 3 } }, team_members: { id: 'member' } },
-    { id: 'caller', email: 'caller@example.test', user_metadata: { full_name: '<img src=x onerror=alert(1)>' } });
-  const app = handler('supabase/functions/invite-team-member/index.ts', { createClient: () => db, fetch, corsHeaders: {}, crypto, TextEncoder, Uint8Array });
-  expect((await app.request(request({ email: 'mate@example.test', role: 'viewer' }))).status).toBe(200);
-  const html = JSON.parse(fetch.mock.calls[0][1].body).html;
-  expect(html).not.toContain('<img');
-  expect(html).toContain('&lt;img');
+  const invite = (user: Record<string, unknown>, member: Record<string, unknown>) => {
+    const { db } = fakeDb({ user_subscriptions: { plan: { max_team_members: 3 } }, team_members: member }, user);
+    const app = handler('supabase/functions/invite-team-member/index.ts', { createClient: () => db, fetch, corsHeaders: {}, crypto, TextEncoder, Uint8Array });
+    return app.request(request({ email: 'mate@example.test', role: 'viewer' }));
+  };
+  const confirmed = { id: 'caller', email: 'caller@example.test', email_confirmed_at: '2026-01-01', user_metadata: { full_name: '<img src=x onerror=alert(1)> visit evil.com' } };
+  expect((await invite({ ...confirmed, email_confirmed_at: null }, { id: 'member' })).status).toBe(403);
+  expect((await invite(confirmed, { id: 'member', status: 'active' })).status).toBe(409);
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await invite(confirmed, { id: 'member', status: 'pending' })).status).toBe(200);
+  const sent = JSON.parse(fetch.mock.calls[0][1].body);
+  expect(sent.html).not.toContain('<img');
+  expect(sent.html + sent.subject).not.toContain('evil.com');
+  expect(sent.to).toEqual(['mate@example.test']);
 });

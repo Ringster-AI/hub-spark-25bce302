@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ElevenLabsAPI } from '../services/elevenlabs.ts'
 import { corsHeaders } from '../_shared/cors.ts'
+import { previewVoiceAllowed } from '../_shared/security-inputs.ts'
 
 const MAX_TEXT_LENGTH = 2000
 
@@ -51,6 +52,20 @@ serve(async (req) => {
       )
     }
 
+    // Only voices Ringster offers, or ones this user saved (read under their own access), may spend speech credits.
+    let allowed = previewVoiceAllowed(voiceId)
+    if (!allowed && /^[A-Za-z0-9]{1,64}$/.test(voiceId)) {
+      const { data: saved } = await supabase.from('custom_voices').select('voice_id')
+        .eq('created_by', claimsData.claims.sub).eq('voice_id', voiceId).limit(1)
+      allowed = previewVoiceAllowed(voiceId, (saved ?? []).map((v: { voice_id: string }) => v.voice_id))
+    }
+    if (!allowed) {
+      return new Response(
+        JSON.stringify({ error: 'This voice is not available for your account' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     const apiKey = Deno.env.get('ELEVENLABS_API_KEY')
     if (!apiKey) {
       throw new Error('ELEVENLABS_API_KEY not configured')
@@ -82,7 +97,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('Error:', error)
     return new Response(
-      JSON.stringify({ error: error.message }), 
+      JSON.stringify({ error: 'Failed to generate speech' }), 
       { 
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }

@@ -125,3 +125,22 @@ export function assistantBelongsToAgent(assistant: unknown, agent: { id: string;
   const metadata = (assistant as { metadata?: Record<string, unknown> } | null)?.metadata;
   return !!metadata && metadata.agent_id === agent.id && metadata.user_id === agent.user_id;
 }
+
+/** Voices Ringster offers for previews. Keep in sync with netlify/functions/utils/voice-allowlist.ts. */
+export const PREVIEW_VOICE_IDS = ['9BWtsMINqrJLrRacOk9x', 'CwhRBWXzGAHq8TQ4Fs17', 'EXAVITQu4vr4xnSDxMaL', '21m00Tcm4TlvDq8ikWAM'] as const;
+
+/** Speech is generated only with a voice Ringster offers or one the caller has saved. */
+export function previewVoiceAllowed(voiceId: unknown, savedVoiceIds: unknown[] = []): boolean {
+  if (typeof voiceId !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(voiceId)) return false;
+  return (PREVIEW_VOICE_IDS as readonly string[]).includes(voiceId) || savedVoiceIds.includes(voiceId);
+}
+
+/** A sender's display name inside an invitation: plain words only, no links or markup. */
+export function inviteSenderName(name: unknown, fallback = 'A Ringster user'): string {
+  const cleaned = typeof name === 'string'
+    ? name.replace(/[\r\n\t]+/g, ' ').replace(/[^\p{L}\p{N} .,'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    : '';
+  // Anything shaped like a web address is dropped rather than delivered to a stranger's inbox.
+  if (!cleaned || /\b(?:https?|www)\b/i.test(cleaned) || /\p{L}\.\p{L}{2,}/u.test(cleaned)) return fallback;
+  return cleaned;
+}

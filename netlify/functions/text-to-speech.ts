@@ -1,6 +1,7 @@
 import { Handler } from '@netlify/functions'
 import { ElevenLabsAPI } from './services/elevenlabs'
 import { authenticateRequest, corsHeaders, unauthorizedResponse } from './utils/auth'
+import { callerMayUseVoice } from './utils/voice-allowlist'
 
 const elevenLabs = new ElevenLabsAPI(process.env.ELEVENLABS_API_KEY!)
 
@@ -45,6 +46,15 @@ export const handler: Handler = async (event) => {
         statusCode: 400,
         headers: corsHeaders,
         body: JSON.stringify({ error: `Text exceeds maximum length of ${MAX_TEXT_LENGTH} characters` })
+      }
+    }
+
+    // SECURITY: only voices Ringster offers, or ones this user saved, may spend speech credits
+    if (typeof text !== 'string' || !(await callerMayUseVoice(authResult.user.id, voiceId))) {
+      return {
+        statusCode: 403,
+        headers: corsHeaders,
+        body: JSON.stringify({ error: 'This voice is not available for your account' })
       }
     }
 
